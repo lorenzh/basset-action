@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: release-action
   cancel-in-progress: false
@@ -96,11 +97,12 @@ jobs:
           repo: collie
           agents: claude,codex
           case: prose/1
+          artifact: skill-report-${{ github.run_attempt }}
           dry-run: 'true'
-      - uses: actions/download-artifact@v7
-        with:
-          name: skill-report
-          path: downloaded
+      - name: Fetch this attempt's report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/download-report.sh
       - name: Check Collie plan and uploaded files
         env:
           PLAN: ${{ steps.plan.outputs.json }}
