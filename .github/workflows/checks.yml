@@ -11,6 +11,7 @@ on:
         default: false
 permissions:
   contents: read
+  actions: read
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -56,6 +57,7 @@ jobs:
           repo: collie
           agents: claude,codex
           case: prose/1
+          artifact: skill-report-${{ github.run_attempt }}
           dry-run: 'true'
       - name: Check public outputs
         env:
@@ -65,10 +67,10 @@ jobs:
           test -s "$REPORT"
           node -e 'const p=require(process.env.PLAN);require("node:assert/strict")(p.dryRun && p.rows.length===2 && p.budget.calls===2 && p.rows.every(r=>r.key==="prose/1"))'
 
-      - uses: actions/download-artifact@v7
-        with:
-          name: skill-report
-          path: downloaded
+      - name: Fetch this attempt's report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/download-report.sh
       - name: Check downloaded report
         env:
           PLAN: ${{ steps.plan.outputs.json }}
