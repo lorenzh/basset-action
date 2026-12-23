@@ -1,6 +1,6 @@
 {
-  "version": "0.1.2",
-  "cli": "0.1.2",
-  "digest": "f057c52d6d2ad5bd7ea8cf1482b32bdce1749731d20e9797af29a32c7e8be39d97fd9bf489afd0732321202a150ad40c76ba4b19fbbcaaecbadd62ea8c678c08",
-  "revision": "ca4218723bf250b06adb2a17861587cafe376d33"
+  "version": "0.2.0",
+  "cli": "0.3.0",
+  "digest": "5cd67c9a2f6b20c87427e949f215fd61e7f4590fd3442a465dd9f02eecd85311740502cd3f822c1101c312f30b636ca6a2b4a640631ee9b40235d57eb938e012",
+  "revision": "d9633fc7cc408e48ffc270dc211a0c9e8fabac3d"
 }

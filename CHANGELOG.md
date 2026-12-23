@@ -1,3 +1,12 @@
+## v0.2.0
+<!-- base: 21813b5f410a4c344ffd5cb7db64e4f7d8d82a01 -->
+<!-- bump: minor -->
+
+Basset CLI 0.3.0
+
+- Forward quality gates, protect fixture execution and reuse trusted baselines (#10)
+- Exercise artifact reuse across manual Collie runs without credentials (#8)
+
 ## v0.1.2
 <!-- base: 09bf40f508a21b0afa73ba7868a85d9a027e45ea -->
 <!-- bump: patch -->
