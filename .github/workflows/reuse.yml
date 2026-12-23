@@ -1,0 +1,100 @@
+name: Collie artifact round trip
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        type: choice
+        description: Seed once on main, then replay unchanged or edit prose/2
+        options: [unchanged, seed, edit]
+permissions:
+  contents: read
+  actions: read
+concurrency: collie-round-trip
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 67a9ea0c757495e33b77600d7c255f38aac80316
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: lorenzh/basset
+          ref: 60b8aea6d243af2cd647c621dffff382f27b056e
+          path: basset
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: lorenzh/collie
+          ref: bc6308d15188b5f26417a02db6fea6ebbf245645
+          sparse-checkout: |
+            skills/development/prose
+            evals/development/prose
+          path: collie
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Stage the source candidate and a credential-free ACP fixture
+        run: |
+          cd basset
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm version 0.2.0 --no-git-tag-version --ignore-scripts
+          npm run build
+          chmod +x dist/cli.js
+          cd ..
+          # The test pin is local to this runner. Nothing is published.
+          echo '{"cli":"0.2.0"}' > release.json
+          node <<'JS'
+          const fs = require("node:fs");
+          const fixture = `
+            require("node:readline").createInterface({input:process.stdin}).on("line", line=>{
+              const {method,id,params} = JSON.parse(line);
+              const send = data => console.log(JSON.stringify({jsonrpc:"2.0",...data}));
+              if(method==="initialize") send({id,result:{protocolVersion:params.protocolVersion,agentCapabilities:{},agentInfo:{name:"fixture",version:"1"}}});
+              if(method==="session/new") send({id,result:{sessionId:"s"}});
+              if(method==="session/prompt") {
+                require("node:fs").appendFileSync(process.env.RUNNER_TEMP+"/calls","1");
+                send({method:"session/update",params:{sessionId:"s",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"Synthetic response"}}}});
+                send({id,result:{stopReason:"end_turn"}});
+              }
+            })`;
+          fs.writeFileSync("adapters.json",JSON.stringify({fixture:["node","-e",fixture]}));
+          JS
+          touch "$RUNNER_TEMP/calls"
+      - if: inputs.scenario == 'edit'
+        run: |
+          f=collie/evals/development/prose/evals.json
+          jq '(.evals[] | select(.id==2).prompt) += " In zwei Sätzen."' "$f" > updated.json
+          mv updated.json "$f"
+      - uses: ./
+        id: trial
+        with:
+          cli-path: ${{ github.workspace }}/basset/dist/cli.js
+          repo: collie
+          agents: fixture
+          adapters: adapters.json
+          max-runs: '3'
+          mode: ${{ inputs.scenario == 'seed' && 'full' || 'incremental' }}
+          dry-run: 'false'
+          artifact: collie-reuse
+      - name: Check actual prompt count and reused rows
+        env:
+          REPORT: ${{ steps.trial.outputs.json }}
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          node <<'JS'
+          const assert = require("node:assert/strict");
+          const p = require(process.env.REPORT);
+          const calls = require("node:fs").statSync(process.env.RUNNER_TEMP+"/calls").size;
+          const expected = {seed:3,unchanged:0,edit:1}[process.env.SCENARIO];
+          console.log({calls,expected,saved:p.saved.calls});
+          assert.equal(p.dryRun,false);
+          assert.equal(calls,expected);
+          assert.equal(p.saved.calls,3-expected);
+          assert.equal(p.rows.length,3);
+          assert.ok(p.rows.every(r=>r.status==="executed"));
+          if(expected===1) assert.deepEqual(p.rows.filter(r=>r.source!=="reused").map(r=>r.key),["prose/2"]);
+          JS
