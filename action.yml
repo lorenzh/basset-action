@@ -1,6 +1,9 @@
 name: Basset Skill Evaluation
 description: Plan or run skill evaluations and attach a portable report
 inputs:
+  cli-path:
+    description: Optional absolute path to a trusted preinstalled Basset 0.1.0 executable
+    default: ""
   repo:
     description: Skill repository relative to the workspace
     default: "."
@@ -61,6 +64,8 @@ runs:
         node-version: "24"
     - id: install
       shell: bash
+      env:
+        CLI_PATH: ${{ inputs.cli-path }}
       run: bash "$GITHUB_ACTION_PATH/scripts/install.sh"
     - id: run
       shell: bash

@@ -1,5 +1,13 @@
 name: Test on Collie
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: Test installation from npm after publication
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -16,9 +24,32 @@ jobs:
           path: collie
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/checkout@v7
+        if: inputs.registry != true
+        with:
+          repository: lorenzh/basset
+          ref: 031d76b4720bfb445164bbea7dd5455835486dfb
+          path: basset
+          persist-credentials: false
+      - name: Install release candidate outside the checkout
+        if: inputs.registry != true
+        id: candidate
+        working-directory: basset
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          tarball=$(npm pack --silent --pack-destination "$RUNNER_TEMP")
+          root=$(mktemp -d)
+          npm install --prefix "$root" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP/$tarball"
+          cli="$root/node_modules/.bin/basset"
+          "$cli" validate --repo ../collie
+          echo "cli=$cli" >> "$GITHUB_OUTPUT"
       - uses: ./
         id: plan
         with:
+          cli-path: ${{ steps.candidate.outputs.cli }}
           repo: collie
           agents: claude,codex
           case: prose/1
@@ -30,3 +61,21 @@ jobs:
         run: |
           test -s "$REPORT"
           node -e 'const p=require(process.env.PLAN);require("node:assert/strict")(p.dryRun && p.rows.length===2 && p.budget.calls===2 && p.rows.every(r=>r.key==="prose/1"))'
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: skill-report
+          path: downloaded
+      - name: Check downloaded report
+        env:
+          PLAN: ${{ steps.plan.outputs.json }}
+          REPORT: ${{ steps.plan.outputs.report }}
+        run: |
+          cmp "$PLAN" downloaded/plan.json
+          cmp "$REPORT" downloaded/plan.html
+          test "$(find downloaded -type f | wc -l)" -eq 2
+      - name: Check invalid inputs
+        if: inputs.registry != true
+        env:
+          CLI: ${{ steps.candidate.outputs.cli }}
+        run: bash tests/smoke.sh "$CLI" "$GITHUB_WORKSPACE/collie"
