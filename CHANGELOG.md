@@ -1,3 +1,10 @@
+## v0.1.2
+<!-- base: 09bf40f508a21b0afa73ba7868a85d9a027e45ea -->
+<!-- bump: patch -->
+
+Basset CLI 0.1.2
+
+
 ## v0.1.1
 <!-- base: f02f176cff13d3c96935930f89149ccccb2223a3 -->
 <!-- bump: patch -->
