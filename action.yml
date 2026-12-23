@@ -2,7 +2,7 @@ name: Basset Skill Evaluation
 description: Plan or run skill evaluations and attach a portable report
 inputs:
   cli-path:
-    description: Optional absolute path to a trusted preinstalled Basset 0.1.0 executable
+    description: Optional absolute path to a trusted preinstalled Basset executable matching release.json
     default: ""
   repo:
     description: Skill repository relative to the workspace

@@ -1,5 +1,6 @@
 name: Test on Collie
 on:
+  workflow_call:
   push:
   pull_request:
   workflow_dispatch:
@@ -27,11 +28,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+      - id: pin
+        run: echo "revision=$(node -p "require('./release.json').revision")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: inputs.registry != true
         with:
           repository: lorenzh/basset
-          ref: 031d76b4720bfb445164bbea7dd5455835486dfb
+          ref: ${{ steps.pin.outputs.revision }}
           path: basset
           persist-credentials: false
       - name: Install release candidate outside the checkout
