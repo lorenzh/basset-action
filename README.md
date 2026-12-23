@@ -1,8 +1,10 @@
 # Basset Skill Evaluation
 
-Before the first npm release, supply a trusted absolute `cli-path` as shown in the [Collie integration test](.github/workflows/checks.yml). The npm example below requires the published package.
+See which AI agent skills a pull request affects and how many evaluation calls to expect. Download an HTML report for review or use the JSON in another workflow step. [Collie](https://github.com/lorenzh/collie/blob/main/.github/workflows/checks.yml) uses this action to plan Claude and Codex evaluations.
 
-Plan or run [Basset](https://github.com/lorenzh/basset) evaluations on Linux. The action installs the [pinned CLI](release.json) in a temporary directory. By default it plans all cases for Claude without starting agents or requesting credentials.
+## Plan a pull request
+
+Save this workflow as `.github/workflows/skills.yml` in a repository with [Basset](https://github.com/lorenzh/basset) skills and evaluations. Planning runs on Linux without model credentials or agent calls.
 
 ```yaml
 on: pull_request
@@ -16,30 +18,33 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: lorenzh/basset-action@main
+      - uses: lorenzh/basset-action@483e63cb72d03990c7252004b8e9a5b7d3045fc5 # v0.1.0
         with:
           scope: affected
           agents: claude,codex
           dry-run: 'true'
 ```
 
-Pin the action to a reviewed commit in production. For changed or affected scopes, fetch the base revision and supply `base` on manual runs. Use `case` for one case such as `prose/1`. See [all inputs](action.yml).
+Open the workflow run and download **skill-report**. Open `plan.html` in a browser or read `plan.json`. Zero planned cases can be correct for documentation changes. A plan describes coverage. Only live runs provide evidence of agent behavior.
 
-Download the `skill-report` artifact for offline HTML and JSON. Later steps can use the `report` and `json` outputs. No private answer directory is uploaded.
+## Choose coverage
 
-For live evaluations, use trusted code and inputs on a trusted branch. Set `dry-run` to `'false'`, choose an agent and limit `max-runs`. Live sessions can spend model quota. Supply Claude credentials only through a secret mapped to `anthropic-api-key`. Custom ACP adapters need their own executable and credentials. Do not pass credentials to untrusted pull requests.
+| Input | Effect |
+| --- | --- |
+| `scope: all` | Plan the entire catalog (default). |
+| `scope: changed` | Select skills changed since the base revision. |
+| `scope: affected` | Include related skills. Fetch the base revision and set `base` on manual runs. |
+| `scope: failed` | Retry failed cases from a local `baseline` run.json. |
+| `case: prose/1` | Focus on a single case in a suite that defines it. |
 
-## Release checks
+The default agent is Claude. The example plans two agents. Use `adapters` for other Agent Client Protocol (ACP) clients. See [all inputs and outputs](action.yml).
 
-Push and pull request runs build the pinned CLI revision and test the packaged binary against Collie. The workflow downloads the uploaded artifact and compares both files byte for byte. To check the registry installation after publication, run **Test on Collie** manually with **registry** enabled.
+## Run live evaluations
 
-## Release Basset Action
+Set `dry-run: 'false'` only for trusted code on a trusted branch. Configure the agent executable and credentials on the runner. Limit model usage with `max-runs`. Pass Claude credentials from a repository secret through the `anthropic-api-key` input. Never expose credentials to untrusted pull requests.
 
-Use **Actions → Release Basset Action** on main. Action and CLI versions are independent.
+Live reports contain `index.html` and `run.json`. The `report` and `json` outputs give local paths for later steps. The action uploads only these two files. Review report contents before sharing them.
 
-- **source-preview** tests the current source pin on Collie. **registry-preview** checks a published CLI without opening a PR.
-- Once the first [Basset CLI release](https://github.com/lorenzh/basset/releases) is available, run **prepare**. Later pushes to main automatically refresh `release/next`. Reserve this branch for the bot. Enable “Allow GitHub Actions to create and approve pull requests” with read-only default permissions.
-- The workflow defaults to the latest stable CLI. You can specify an exact CLI version for a manual run. Review the pin again after any automatic refresh. The first action version is 0.1.0. Subsequent releases default to patch. Use **prepare** to select minor or major.
-- Check the changelog, pin and CI. Squash-merge the release PR against the latest main and wait for tagging before merging other changes. The workflow never approves or merges the PR. It verifies the npm archive against the CLI release asset, checks the Collie report and tags the tested merge commit. Pin consumers to that commit.
+## Installation and maintenance
 
-No npm token is required. Marketplace listing is a separate manual decision.
+The action installs the [pinned CLI](release.json) from npm in a temporary directory after verifying its SHA-512 digest. To use a trusted installation of the same version, supply an absolute `cli-path`. See [release and Marketplace instructions](RELEASING.md).

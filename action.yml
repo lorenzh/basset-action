@@ -1,5 +1,9 @@
 name: Basset Skill Evaluation
-description: Plan or run skill evaluations and attach a portable report
+description: Plan or run AI agent skill evaluations and upload HTML and JSON reports.
+author: lorenzh
+branding:
+  icon: check-circle
+  color: orange
 inputs:
   cli-path:
     description: Optional absolute path to a trusted preinstalled Basset executable matching release.json
