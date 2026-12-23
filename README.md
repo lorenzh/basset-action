@@ -39,12 +39,40 @@ Open the workflow run and download **skill-report**. Open `plan.html` in a brows
 
 The default agent is Claude. The example plans two agents. Use `adapters` for other Agent Client Protocol (ACP) clients. See [all inputs and outputs](action.yml).
 
+## Reuse results from main
+
+These inputs take effect once the action pins Basset 0.2.0. Until then, dry runs plan the full scope as before, and live runs require `mode: full`.
+
+| Input | Effect |
+| --- | --- |
+| `mode: incremental` | Reuse results from the baseline and evaluate the rest (default). |
+| `mode: retry` | Retry failed cases from the baseline. |
+| `mode: full` | Evaluate everything in scope. Only allowed on `workflow_dispatch`. |
+| `cache-key` | Change this string to invalidate reused results, for example after a model update. |
+| `baseline: latest-main` | Fetch `run.json` from the latest successful main run (default). Set a path to use your own file, or `''` for none. |
+
+`latest-main` looks at the 20 most recent successful pushes and 20 most recent manual runs of the same workflow on `main` in the same repository. It takes the newest one whose artifact matches the `artifact` input and contains `run.json`, so keep that name stable across runs. It ignores pull request runs and keeps only `run.json`. The job needs these permissions, plus the `gh` CLI on self-hosted runners:
+
+```yaml
+permissions:
+  actions: read
+  contents: read
+```
+
+If no baseline is found, the action logs a warning. A dry run still produces a plan. A live incremental run uploads `plan.html` and `plan.json`, then fails with exit code 2 without calling an agent. Automatic runs with all cases selected also stop at the plan if every result needs replacing. To create the first baseline, start the workflow manually on `main` with `mode: full` and `dry-run: 'false'`.
+
 ## Run live evaluations
 
-Set `dry-run: 'false'` only for trusted code on a trusted branch. Configure the agent executable and credentials on the runner. Limit model usage with `max-runs`. Pass Claude credentials from a repository secret through the `anthropic-api-key` input. Never expose credentials to untrusted pull requests.
+Set `dry-run: 'false'` only for trusted code on a trusted branch. The action rejects live runs on `pull_request` and `pull_request_target` and withholds the `anthropic-api-key` input there. Configure the agent executable and credentials on the runner. Limit model usage with `max-runs`. Pass Claude credentials from a repository secret through the `anthropic-api-key` input. Never expose credentials to untrusted pull requests.
 
-Live reports contain `index.html` and `run.json`. The `report` and `json` outputs give local paths for later steps. The action uploads only these two files. Review report contents before sharing them.
+Completed live reports contain `index.html` and `run.json`. The `report` and `json` outputs give local paths for later steps. The action uploads only these two files. Review report contents before sharing them.
 
 ## Installation and maintenance
 
 The action installs the [pinned CLI](release.json) from npm in a temporary directory after verifying its SHA-512 digest. To use a trusted installation of the same version, supply an absolute `cli-path`. See [release and Marketplace instructions](RELEASING.md).
+
+### Upcoming CLI inputs
+
+The optional `gate` input takes a trusted JSON policy path. It requires a release pinned to Basset 0.3.0 or later. A failed gate returns the CLI exit code and still exposes the HTML and JSON reports. Leave it empty with earlier releases.
+
+Use `fixture-script` for a reviewed local fixture builder when a suite needs a prepared repository. Live execution is limited to manual runs on main. Planning only reads the script for its fingerprint. Do not select a builder supplied by an untrusted pull request.

@@ -20,4 +20,6 @@ if [[ "$("$cli" --version)" != "$version" ]]; then
   echo "Expected Basset $version" >&2
   exit 2
 fi
-printf 'cli=%s\n' "$cli" >> "$GITHUB_OUTPUT"
+modes=false
+if bash "$(dirname "$manifest")/scripts/supports-mode.sh" "$version"; then modes=true; fi
+printf 'cli=%s\nmodes=%s\n' "$cli" "$modes" >> "$GITHUB_OUTPUT"

@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Test incremental support offline
+        run: bash tests/incremental.sh
       - uses: actions/checkout@v7
         with:
           repository: lorenzh/collie
