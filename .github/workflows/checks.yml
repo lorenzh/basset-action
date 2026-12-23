@@ -1,0 +1,32 @@
+name: Test on Collie
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: lorenzh/collie
+          ref: 4c41558fd5dd7e0fd765581e001d12278dbdc69a
+          path: collie
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./
+        id: plan
+        with:
+          repo: collie
+          agents: claude,codex
+          case: prose/1
+          dry-run: 'true'
+      - name: Check public outputs
+        env:
+          PLAN: ${{ steps.plan.outputs.json }}
+          REPORT: ${{ steps.plan.outputs.report }}
+        run: |
+          test -s "$REPORT"
+          node -e 'const p=require(process.env.PLAN);require("node:assert/strict")(p.dryRun && p.rows.length===2 && p.budget.calls===2 && p.rows.every(r=>r.key==="prose/1"))'
