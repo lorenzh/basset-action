@@ -17,9 +17,15 @@ inputs:
   base:
     description: Git reference for changed or affected
     default: ""
-  baseline:
-    description: Downloaded run.json for comparisons or retries
+  mode:
+    description: incremental, retry or full. Full requires workflow_dispatch. Takes effect with Basset 0.2.0
+    default: incremental
+  cache-key:
+    description: Optional string that invalidates reused results when it changes
     default: ""
+  baseline:
+    description: Path to a run.json, latest-main to fetch it from this workflow's last successful main run, or empty for none
+    default: latest-main
   history:
     description: Optional historical run.json for estimates
     default: ""
@@ -71,9 +77,20 @@ runs:
       env:
         CLI_PATH: ${{ inputs.cli-path }}
       run: bash "$GITHUB_ACTION_PATH/scripts/install.sh"
+    # Separate step so the GitHub token never reaches the CLI or agents.
+    - id: baseline
+      if: inputs.baseline == 'latest-main' && inputs.mode != 'full' && steps.install.outputs.modes == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ARTIFACT: ${{ inputs.artifact }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/baseline.sh"
     - id: run
       shell: bash
       env:
+        MODE: ${{ inputs.mode }}
+        CACHE_KEY: ${{ inputs.cache-key }}
+        BASELINE_FILE: ${{ steps.baseline.outputs.path }}
         BASSET_CLI: ${{ steps.install.outputs.cli }}
         REPO: ${{ inputs.repo }}
         SCOPE: ${{ inputs.scope }}
@@ -88,7 +105,7 @@ runs:
         REVIEW: ${{ inputs.review }}
         MAX_RUNS: ${{ inputs.max-runs }}
         REPEATS: ${{ inputs.repetitions }}
-        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        ANTHROPIC_API_KEY: ${{ !startsWith(github.event_name, 'pull_request') && inputs.anthropic-api-key || '' }}
       run: bash "$GITHUB_ACTION_PATH/scripts/run.sh"
     - uses: actions/upload-artifact@v7
       if: always() && steps.run.outputs.report != ''
