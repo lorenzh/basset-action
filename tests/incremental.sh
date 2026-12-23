@@ -157,3 +157,14 @@ ARTIFACT=missing baseline; none
 touch "$tmp/gh/denied"; baseline; none
 
 echo "Verified incremental arguments, trust rules and baseline lookup"
+
+run 2 MOCK_VERSION=0.2.0 GATE=policy.json
+not_called
+run 0 MOCK_VERSION=0.3.0 GATE="policy file.json" FIXTURE_SCRIPT=builder.sh
+pair --gate "policy file.json"
+pair --fixture-script builder.sh
+run 2 MOCK_VERSION=0.3.0 PLAN_ONLY=false FIXTURE_SCRIPT=builder.sh
+not_called
+run 1 MOCK_VERSION=0.3.0 PLAN_ONLY=false GATE=policy.json MOCK_STATUS=1 MOCK_WRITES="index.html run.json"
+grep -q '^report=' "$GITHUB_OUTPUT"
+echo "Verified quality gates and manual fixture limits"

@@ -70,3 +70,9 @@ Completed live reports contain `index.html` and `run.json`. The `report` and `js
 ## Installation and maintenance
 
 The action installs the [pinned CLI](release.json) from npm in a temporary directory after verifying its SHA-512 digest. To use a trusted installation of the same version, supply an absolute `cli-path`. See [release and Marketplace instructions](RELEASING.md).
+
+### Upcoming CLI inputs
+
+The optional `gate` input takes a trusted JSON policy path. It requires a release pinned to Basset 0.3.0 or later. A failed gate returns the CLI exit code and still exposes the HTML and JSON reports. Leave it empty with earlier releases.
+
+Use `fixture-script` for a reviewed local fixture builder when a suite needs a prepared repository. Live execution is limited to manual runs on main. Planning only reads the script for its fingerprint. Do not select a builder supplied by an untrusted pull request.

@@ -48,6 +48,17 @@ esac
 [[ -z "${ADAPTERS:-}" ]] || args+=(--adapters "$ADAPTERS")
 [[ -z "$BASE" ]] || args+=(--base "$BASE")
 [[ -z "$BASELINE" ]] || args+=(--baseline "$BASELINE")
+if [[ -n "${GATE:-}" ]] && ! [[ "$version" =~ ^([1-9][0-9]*\.[0-9]+|0\.([3-9]|[1-9][0-9]+))\.[0-9]+$ ]]; then
+  fail "Quality gates require Basset 0.3.0 or later"
+fi
+if [[ -n "${FIXTURE_SCRIPT:-}" ]]; then
+  if [[ "$PLAN_ONLY" != true && ( "${GITHUB_EVENT_NAME:-}" != workflow_dispatch || "${GITHUB_REF:-}" != refs/heads/main ) ]]; then
+    echo "Live fixture scripts require a manual main run" >&2
+    exit 2
+  fi
+  args+=(--fixture-script "$FIXTURE_SCRIPT")
+fi
+[[ -z "${GATE:-}" ]] || args+=(--gate "$GATE")
 [[ -z "$PRICES" ]] || args+=(--prices "$PRICES")
 [[ -z "$HISTORY" ]] || args+=(--history "$HISTORY")
 [[ -z "$CASE_ID" ]] || args+=(--case "$CASE_ID")
