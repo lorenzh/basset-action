@@ -1,0 +1,120 @@
+name: Release Basset Action
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Test from source, preview an npm pin, or release the action
+        type: choice
+        options: [source-preview, registry-preview, release]
+        default: source-preview
+      cli:
+        description: Exact published Basset CLI version for registry-preview or release
+        type: string
+      bump:
+        description: Action version increment (current for the first tag)
+        type: choice
+        options: [current, patch, minor, major]
+        default: current
+
+permissions:
+  contents: read
+concurrency:
+  group: release-action
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'source-preview'
+    uses: ./.github/workflows/checks.yml
+  verify:
+    if: github.ref == 'refs/heads/main' && inputs.mode != 'source-preview'
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.pin.outputs.digest }}
+      version: ${{ steps.pin.outputs.version }}
+      revision: ${{ steps.pin.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Pin the CLI from its GitHub release
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLI: ${{ inputs.cli }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          [[ "$CLI" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo=lorenzh/basset
+          revision=$(gh api "repos/$repo/commits/v$CLI" --jq .sha)
+          gh release download "v$CLI" -R "$repo" -p "losoft-basset-$CLI.tgz" -D "$RUNNER_TEMP"
+          digest=$(sha512sum "$RUNNER_TEMP/losoft-basset-$CLI.tgz" | cut -d' ' -f1)
+          version=$(node scripts/pin.mjs "$BUMP" "$CLI" "$digest" "$revision")
+          printf 'version=%s\ndigest=%s\nrevision=%s\n' "$version" "$digest" "$revision" >> "$GITHUB_OUTPUT"
+          echo "Action v$version with @losoft/basset@$CLI ($revision)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+        with:
+          repository: lorenzh/collie
+          ref: 4c41558fd5dd7e0fd765581e001d12278dbdc69a
+          path: collie
+          persist-credentials: false
+      - id: plan
+        uses: ./
+        with:
+          repo: collie
+          agents: claude,codex
+          case: prose/1
+          dry-run: 'true'
+      - uses: actions/download-artifact@v7
+        with:
+          name: skill-report
+          path: downloaded
+      - name: Check Collie plan and uploaded files
+        env:
+          PLAN: ${{ steps.plan.outputs.json }}
+          REPORT: ${{ steps.plan.outputs.report }}
+        run: |
+          cmp "$PLAN" downloaded/plan.json
+          cmp "$REPORT" downloaded/plan.html
+          node -e 'const p=require(process.env.PLAN);require("node:assert/strict")(p.dryRun && p.rows.length===2 && p.budget.calls===2 && p.rows.every(r=>r.key==="prose/1"))'
+  release:
+    needs: verify
+    if: inputs.mode == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Save tested pin and release immutable tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLI: ${{ inputs.cli }}
+          BUMP: ${{ inputs.bump }}
+          DIGEST: ${{ needs.verify.outputs.digest }}
+          REVISION: ${{ needs.verify.outputs.revision }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(node scripts/pin.mjs "$BUMP" "$CLI" "$DIGEST" "$REVISION")" = "$VERSION"
+          tag="v$VERSION"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          if ! git diff --quiet -- release.json; then
+            git add release.json
+            git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Release $tag with Basset CLI $CLI"
+          fi
+          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+            test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
+          else
+            git tag "$tag"
+            git push --atomic origin HEAD:main "refs/tags/$tag"
+          fi
+          gh release create "$tag" --verify-tag --generate-notes --title "Basset Action $tag" --notes "Uses @losoft/basset@$CLI."

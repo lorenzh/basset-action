@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-version=0.1.0
+manifest="$(cd "$(dirname "$0")/.." && pwd)/release.json"
+version=$(node -p 'require(process.argv[1]).cli' "$manifest")
+digest=$(node -p 'require(process.argv[1]).digest' "$manifest")
 cli=${CLI_PATH:-}
 if [[ -z "$cli" ]]; then
   root=$(mktemp -d "$RUNNER_TEMP/basset-cli.XXXXXXXX")
   cd "$root"
   package=$(npm pack --silent --ignore-scripts --registry=https://registry.npmjs.org "@losoft/basset@$version")
-  digest=d463880c51501b0d04a91677321de42ac5df74c6e85f6a2f936ad39bbd51d60ca0499028d74d6728498356acab77e348c6018aaddc4a4e64c08e9d270d0a5784
   printf '%s  %s\n' "$digest" "$package" | sha512sum -c -
   npm install --prefix "$root" --registry=https://registry.npmjs.org --ignore-scripts --no-audit --no-fund --no-save --omit=dev "./$package"
   cli="$root/node_modules/.bin/basset"

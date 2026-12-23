@@ -6,7 +6,7 @@ export RUNNER_TEMP=$(mktemp -d)
 export GITHUB_OUTPUT="$RUNNER_TEMP/outputs" REPO=. SCOPE=all AGENTS=claude,codex
 export PLAN_ONLY=true REVIEW=false MAX_RUNS=20 BASE="" BASELINE="" HISTORY="" PRICES="" CASE_ID=prose/1 REPEATS="" ADAPTERS=""
 unset ANTHROPIC_API_KEY
-test "$("$BASSET_CLI" --version)" = 0.1.0
+test "$("$BASSET_CLI" --version)" = "$(node -p "require('./release.json').cli")"
 bash scripts/run.sh
 report=$(sed -n 's/^report=//p' "$GITHUB_OUTPUT")
 json=$(sed -n 's/^json=//p' "$GITHUB_OUTPUT")
