@@ -35,11 +35,11 @@ Push and pull request runs build the pinned CLI revision and test the packaged b
 
 ## Release Basset Action
 
-Use **Actions → Release Basset Action** on main. Keep the action version separate from the CLI version.
+Use **Actions → Release Basset Action** on main. Action and CLI versions are independent.
 
-1. **source-preview** tests the current source pin on Collie without npm publication. It ignores the CLI version and bump fields.
-2. After [Basset](https://github.com/lorenzh/basset/releases) has released the CLI, select **registry-preview** and enter its exact version, such as `0.1.0`. Use **current** for the first action release and choose patch, minor or major thereafter.
-3. **release** with the same inputs repeats verification before writing. It computes the digest from the CLI release asset, verifies the npm archive against it and checks the downloaded Collie report. It commits the tested pin, pushes the version commit and tag atomically and generates the GitHub release notes. The workflow needs permission to push the version commit to main.
-4. Pin consumers to the tested commit. If only release notes failed after tagging, use current with the same CLI on the tagged commit. A conflicting tag stops the workflow.
+- **source-preview** tests the current source pin on Collie. **registry-preview** checks a published CLI without opening a PR.
+- Once the first [Basset CLI release](https://github.com/lorenzh/basset/releases) is available, run **prepare**. Later pushes to main automatically refresh `release/next`. Reserve this branch for the bot. Enable “Allow GitHub Actions to create and approve pull requests” with read-only default permissions.
+- The workflow defaults to the latest stable CLI. You can specify an exact CLI version for a manual run. Review the pin again after any automatic refresh. The first action version is 0.1.0. Subsequent releases default to patch. Use **prepare** to select minor or major.
+- Check the changelog, pin and CI. Squash-merge the release PR against the latest main and wait for tagging before merging other changes. The workflow never approves or merges the PR. It verifies the npm archive against the CLI release asset, checks the Collie report and tags the tested merge commit. Pin consumers to that commit.
 
-Marketplace listing is a separate manual decision.
+No npm token is required. Marketplace listing is a separate manual decision.
