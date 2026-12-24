@@ -17,6 +17,7 @@ fi
 
 out=$(mktemp -d "$RUNNER_TEMP/basset.XXXXXXXX")
 args=(benchmark --repo "$GITHUB_WORKSPACE/$REPO" --scope "$SCOPE" --agents "$AGENTS" --out "$out" --max-runs "$MAX_RUNS")
+[[ -z "${TIMEOUT_SECONDS:-}" ]] || args+=("--timeout-seconds=$TIMEOUT_SECONDS")
 case "$PLAN_ONLY" in
   true) args+=(--dry-run); page=plan.html; json=plan.json ;;
   false) args+=(--local); page=index.html; json=run.json ;;

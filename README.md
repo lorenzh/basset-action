@@ -18,7 +18,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: lorenzh/basset-action@483e63cb72d03990c7252004b8e9a5b7d3045fc5 # v0.1.0
+      - uses: lorenzh/basset-action@f2d9b319f4fc654d857b7d785d115df2a68de2e5 # v0.2.1
         with:
           scope: affected
           agents: claude,codex
@@ -35,13 +35,11 @@ Open the workflow run and download **skill-report**. Open `plan.html` in a brows
 | `scope: changed` | Select skills changed since the base revision. |
 | `scope: affected` | Include related skills. Fetch the base revision and set `base` on manual runs. |
 | `scope: failed` | Retry failed cases from a local `baseline` run.json. |
-| `case: prose/1` | Focus on a single case in a suite that defines it. |
+| `case: collie-prose/1` | Focus on a single case in a suite that defines it. |
 
 The default agent is Claude. The example plans two agents. Use `adapters` for other Agent Client Protocol (ACP) clients. See [all inputs and outputs](action.yml).
 
 ## Reuse results from main
-
-These inputs take effect once the action pins Basset 0.2.0. Until then, dry runs plan the full scope as before, and live runs require `mode: full`.
 
 | Input | Effect |
 | --- | --- |
@@ -71,7 +69,9 @@ Completed live reports contain `index.html` and `run.json`. The `report` and `js
 
 The action installs the [pinned CLI](release.json) from npm in a temporary directory after verifying its SHA-512 digest. To use a trusted installation of the same version, supply an absolute `cli-path`. See [release and Marketplace instructions](RELEASING.md).
 
-### Upcoming CLI inputs
+### Session limits and quality checks
+
+With action v0.3.0 or later, set `timeout-seconds: 600` under `with` for longer builds. The default is 120 seconds per ACP session. Use a whole number from 1 to 3600. Each review and repeat gets a separate timer. This input leaves the GitHub job timeout and `max-runs` unchanged.
 
 The optional `gate` input takes a trusted JSON policy path. It requires a release pinned to Basset 0.3.0 or later. A failed gate returns the CLI exit code and still exposes the HTML and JSON reports. Leave it empty with earlier releases.
 

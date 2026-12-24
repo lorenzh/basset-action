@@ -18,7 +18,7 @@ inputs:
     description: Git reference for changed or affected
     default: ""
   mode:
-    description: incremental, retry or full. Full requires workflow_dispatch. Takes effect with Basset 0.2.0
+    description: incremental, retry or full. Full requires workflow_dispatch.
     default: incremental
   cache-key:
     description: Optional string that invalidates reused results when it changes
@@ -53,6 +53,9 @@ inputs:
   review:
     description: Cross-review using the other agent
     default: "false"
+  timeout-seconds:
+    description: Seconds per ACP session (1 to 3600, CLI default 120). Each review and repeat has its own limit.
+    default: ""
   max-runs:
     description: Maximum agent and reviewer sessions
     default: "20"
@@ -111,6 +114,7 @@ runs:
         CASE_ID: ${{ inputs.case }}
         PLAN_ONLY: ${{ inputs.dry-run }}
         REVIEW: ${{ inputs.review }}
+        TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
         MAX_RUNS: ${{ inputs.max-runs }}
         REPEATS: ${{ inputs.repetitions }}
         ANTHROPIC_API_KEY: ${{ !startsWith(github.event_name, 'pull_request') && inputs.anthropic-api-key || '' }}
