@@ -168,3 +168,12 @@ not_called
 run 1 MOCK_VERSION=0.3.0 PLAN_ONLY=false GATE=policy.json MOCK_STATUS=1 MOCK_WRITES="index.html run.json"
 grep -q '^report=' "$GITHUB_OUTPUT"
 echo "Verified quality gates and manual fixture limits"
+
+# An unset limit keeps the CLI default. Values arrive as a single option.
+run 0 MOCK_VERSION=0.7.0 MOCK_WRITES="plan.html plan.json" TIMEOUT_SECONDS=""
+if grep -q '^--timeout-seconds' "$tmp/args"; then die "unexpected timeout override"; fi
+run 0 MOCK_VERSION=0.7.0 MOCK_WRITES="plan.html plan.json" TIMEOUT_SECONDS=600
+has --timeout-seconds=600
+run 0 MOCK_VERSION=0.7.0 MOCK_WRITES="plan.html plan.json" TIMEOUT_SECONDS='20 --local'
+has '--timeout-seconds=20 --local'
+lacks --local
