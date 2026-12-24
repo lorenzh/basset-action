@@ -1,3 +1,11 @@
+## v0.3.0
+<!-- base: 8c70d653629121e8dd7a89c94b33dd796f1d79bb -->
+<!-- bump: minor -->
+
+Basset CLI 0.7.0
+
+- feat: pass per-session timeouts to Basset (#12)
+
 ## v0.2.1
 <!-- base: 66c1e4c730746d3fb40b27c1a58fe5bc06af7156 -->
 <!-- bump: patch -->
