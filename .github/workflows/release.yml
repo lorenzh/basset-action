@@ -5,170 +5,95 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Test from source, preview an npm pin, or refresh the release PR
+        description: Test the pinned source or prepare a release pull request
         type: choice
-        options: [source-preview, registry-preview, prepare]
+        options: [source-preview, prepare]
         default: source-preview
-      cli:
-        description: Exact published Basset CLI version (defaults to latest stable release)
-        type: string
       bump:
-        description: Action version increment (auto retains a pending minor or major bump)
+        description: Action increment. The first v1 release requires a major bump.
         type: choice
         options: [auto, patch, minor, major]
         default: auto
 
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: release-action
   cancel-in-progress: false
 
 jobs:
   classify:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'lorenzh/basset-action' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      cli: ${{ steps.route.outputs.cli }}
       mode: ${{ steps.route.outputs.mode }}
       bump: ${{ steps.route.outputs.bump }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: route
         env:
           GH_TOKEN: ${{ github.token }}
-          CLI: ${{ inputs.cli }}
           MODE: ${{ inputs.mode }}
           BUMP: ${{ inputs.bump }}
         run: bash scripts/release-route.sh
 
-  source:
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'source-preview'
-    uses: ./.github/workflows/checks.yml
   verify:
     needs: classify
-    if: contains(fromJSON('["prepare","registry-preview","release"]'), needs.classify.outputs.mode)
-    runs-on: ubuntu-latest
-    outputs:
-      digest: ${{ steps.pin.outputs.digest }}
-      version: ${{ steps.pin.outputs.version }}
-      revision: ${{ steps.pin.outputs.revision }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-      - name: Pin the CLI from its GitHub release
-        id: pin
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MODE: ${{ needs.classify.outputs.mode }}
-          CLI: ${{ needs.classify.outputs.cli }}
-          BUMP: ${{ needs.classify.outputs.bump }}
-        run: |
-          set -euo pipefail
-          [[ "$CLI" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          repo=lorenzh/basset
-          revision=$(gh api "repos/$repo/commits/v$CLI" --jq .sha)
-          gh release download "v$CLI" -R "$repo" -p "losoft-basset-$CLI.tgz" -D "$RUNNER_TEMP"
-          digest=$(sha512sum "$RUNNER_TEMP/losoft-basset-$CLI.tgz" | cut -d' ' -f1)
-          version=$(node scripts/pin.mjs "$BUMP" "$CLI" "$digest" "$revision")
-          if [[ "$MODE" == release ]]; then git diff --exit-code -- release.json; fi
-          printf 'version=%s\ndigest=%s\nrevision=%s\n' "$version" "$digest" "$revision" >> "$GITHUB_OUTPUT"
-          echo "Action v$version with @losoft/basset@$CLI ($revision)" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@v7
-        with:
-          repository: lorenzh/collie
-          ref: 4c41558fd5dd7e0fd765581e001d12278dbdc69a
-          path: collie
-          persist-credentials: false
-      - id: plan
-        uses: ./
-        with:
-          repo: collie
-          agents: claude,codex
-          case: prose/1
-          artifact: skill-report-${{ github.run_attempt }}
-          dry-run: 'true'
-      - name: Fetch this attempt's report
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/download-report.sh
-      - name: Check Collie plan and uploaded files
-        env:
-          PLAN: ${{ steps.plan.outputs.json }}
-          REPORT: ${{ steps.plan.outputs.report }}
-        run: |
-          cmp "$PLAN" downloaded/plan.json
-          cmp "$REPORT" downloaded/plan.html
-          node -e 'const p=require(process.env.PLAN);require("node:assert/strict")(p.dryRun && p.rows.length===2 && p.budget.calls===2 && p.rows.every(r=>r.key==="prose/1"))'
+    if: needs.classify.outputs.mode != 'wait'
+    uses: ./.github/workflows/checks.yml
+
   prepare:
     needs: [classify, verify]
-    if: needs.classify.outputs.mode == 'prepare'
+    if: github.event_name == 'workflow_dispatch' && needs.classify.outputs.mode == 'prepare'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
       - name: Refresh the release pull request
         env:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ needs.classify.outputs.bump }}
-          VERSION: ${{ needs.verify.outputs.version }}
-          CLI: ${{ needs.classify.outputs.cli }}
-          DIGEST: ${{ needs.verify.outputs.digest }}
-          REVISION: ${{ needs.verify.outputs.revision }}
         run: |
-          test "$(node scripts/pin.mjs "$BUMP" "$CLI" "$DIGEST" "$REVISION")" = "$VERSION"
+          set -euo pipefail
+          VERSION=$(node scripts/pin.mjs "$BUMP")
+          REVISION=$(node -p "require('./release.json').revision")
+          export VERSION REVISION
           bash scripts/release-pr.sh
 
   release:
     needs: [classify, verify]
-    if: needs.classify.outputs.mode == 'release'
+    if: github.event_name == 'push' && needs.classify.outputs.mode == 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-      - name: Tag the verified merge commit
+      - name: Tag the verified release PR merge
         env:
           GH_TOKEN: ${{ github.token }}
-          CLI: ${{ needs.classify.outputs.cli }}
-          BUMP: ${{ needs.classify.outputs.bump }}
-          DIGEST: ${{ needs.verify.outputs.digest }}
-          REVISION: ${{ needs.verify.outputs.revision }}
-          VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
-          test "$(node scripts/pin.mjs "$BUMP" "$CLI" "$DIGEST" "$REVISION")" = "$VERSION"
-          tag="v$VERSION"
+          version=$(node scripts/pin.mjs verify)
+          revision=$(node -p "require('./release.json').revision")
+          tag="v$version"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          git diff --exit-code -- release.json
           if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
-            test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
+            test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
           else
-            git tag "$tag"
+            git tag "$tag" "$GITHUB_SHA"
             git push origin "refs/tags/$tag"
           fi
-          gh release create "$tag" --verify-tag --generate-notes --title "Basset Action $tag" --notes "Uses @losoft/basset@$CLI."
+          gh release create "$tag" --verify-tag --generate-notes --title "Basset Action $tag" \
+            --notes "Uses the Basset project Action at https://github.com/lorenzh/basset/commit/$revision."

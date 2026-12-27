@@ -1,129 +1,137 @@
 name: Basset Skill Evaluation
-description: Plan or run AI agent skill evaluations and upload HTML and JSON reports.
+description: Plan a Basset v1 project and publish its five offline structure reports
 author: lorenzh
 branding:
   icon: check-circle
   color: orange
 inputs:
-  cli-path:
-    description: Optional absolute path to a trusted preinstalled Basset executable matching release.json
-    default: ""
   repo:
-    description: Skill repository relative to the workspace
+    description: Project path relative to the workspace
     default: "."
-  scope:
-    description: all, changed, affected or failed
-    default: all
-  base:
-    description: Git reference for changed or affected
+  profile:
+    description: Optional profile ID
     default: ""
   mode:
-    description: incremental, retry or full. Full requires workflow_dispatch.
+    description: incremental or full
     default: incremental
-  cache-key:
-    description: Optional string that invalidates reused results when it changes
-    default: ""
-  baseline:
-    description: Path to a run.json, latest-main to fetch it from this workflow's last successful main run, or empty for none
-    default: latest-main
-  history:
-    description: Optional historical run.json for estimates
-    default: ""
-  fixture-script:
-    description: Optional trusted fixture builder path for manual main runs or dry runs
-    default: ""
-  gate:
-    description: Optional quality gate policy JSON path
-    default: ""
-  prices:
-    description: Optional JSON with USD rates per million tokens
-    default: ""
-  adapters:
-    description: Optional trusted ACP adapter JSON file
-    default: ""
-  agents:
-    description: Comma-separated ACP agents
-    default: claude
+  scope:
+    description: affected or all
+    default: affected
   case:
-    description: Optional skill/id
+    description: Optional case ID for incremental plans on main
     default: ""
   dry-run:
-    description: Set false only for trusted live runs
+    description: Must be true. Model sessions are unavailable in this Action.
     default: "true"
-  review:
-    description: Cross-review using the other agent
-    default: "false"
-  timeout-seconds:
-    description: Seconds per ACP session (1 to 3600, CLI default 120). Each review and repeat has its own limit.
+  base:
+    description: Git revision, or the exact approved prior commit for a restore
     default: ""
-  max-runs:
-    description: Maximum agent and reviewer sessions
-    default: "20"
-  repetitions:
-    description: Repeated trials per case
+  baseline:
+    description: Trusted artifact path relative to runner.temp
+    default: ""
+  baseline-sha256:
+    description: Independent SHA-256 of the approved baseline artifact
+    default: ""
+  image-id:
+    description: Pinned runner image used for that baseline
+    default: ""
+  adapter-runtime:
+    description: Pinned adapter runtime for that baseline
+    default: ""
+  evaluator:
+    description: Pinned evaluator for that baseline
     default: ""
   artifact:
-    description: Name of the uploaded artifact
-    default: skill-report
+    description: A unique artifact name for this job
+    default: basset-project
+  # Reject v0 settings explicitly. A warning could leave a gate unenforced.
+  cli-path:
+    description: Removed in v1. Delete this input.
+    default: ""
+  cache-key:
+    description: Removed in v1. Delete this input.
+    default: ""
+  history:
+    description: Removed in v1. Delete this input.
+    default: ""
+  fixture-script:
+    description: Removed in v1. Delete this input.
+    default: ""
+  gate:
+    description: Removed. Migrate your quality policy separately before switching.
+    default: ""
+  prices:
+    description: Removed in v1. Delete this input.
+    default: ""
+  adapters:
+    description: Removed in v1. Delete this input.
+    default: ""
+  agents:
+    description: Removed in v1. Delete this input.
+    default: ""
+  review:
+    description: Removed in v1. Delete this input.
+    default: ""
+  timeout-seconds:
+    description: Removed in v1. Delete this input.
+    default: ""
+  max-runs:
+    description: Removed in v1. Delete this input.
+    default: ""
+  repetitions:
+    description: Removed in v1. Delete this input.
+    default: ""
   anthropic-api-key:
-    description: Optional credential for trusted live Claude sessions
+    description: Removed. Never pass credentials to this Action.
     default: ""
 outputs:
   report:
-    description: Path to the offline HTML
-    value: ${{ steps.run.outputs.report }}
+    description: HTML report
+    value: ${{ steps.project.outputs.report }}
   json:
-    description: Path to plan.json or run.json
-    value: ${{ steps.run.outputs.json }}
+    description: Project result
+    value: ${{ steps.project.outputs.json }}
+  plan:
+    description: Execution plan
+    value: ${{ steps.project.outputs.plan }}
+  junit:
+    description: JUnit report
+    value: ${{ steps.project.outputs.junit }}
+  events:
+    description: Event stream
+    value: ${{ steps.project.outputs.events }}
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v7
-      with:
-        node-version: "24"
-    - id: install
+    - name: Check the project and migration settings
       shell: bash
       env:
-        CLI_PATH: ${{ inputs.cli-path }}
-      run: bash "$GITHUB_ACTION_PATH/scripts/install.sh"
-    # Separate step so the GitHub token never reaches the CLI or agents.
-    - id: baseline
-      if: inputs.baseline == 'latest-main' && inputs.mode != 'full' && steps.install.outputs.modes == 'true'
-      shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-        ARTIFACT: ${{ inputs.artifact }}
-      run: bash "$GITHUB_ACTION_PATH/scripts/baseline.sh"
-    - id: run
-      shell: bash
-      env:
+        OLD_GATE: ${{ inputs.gate != '' }}
+        OLD_INPUTS: >-
+          ${{ inputs.cli-path != '' || inputs.cache-key != '' ||
+              inputs.history != '' || inputs.fixture-script != '' ||
+              inputs.prices != '' || inputs.adapters != '' ||
+              inputs.agents != '' || inputs.review != '' ||
+              inputs.timeout-seconds != '' || inputs.max-runs != '' ||
+              inputs.repetitions != '' || inputs.anthropic-api-key != '' }}
         MODE: ${{ inputs.mode }}
-        CACHE_KEY: ${{ inputs.cache-key }}
-        BASELINE_FILE: ${{ steps.baseline.outputs.path }}
-        BASSET_CLI: ${{ steps.install.outputs.cli }}
-        REPO: ${{ inputs.repo }}
         SCOPE: ${{ inputs.scope }}
-        BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
-        BASELINE: ${{ inputs.baseline }}
-        HISTORY: ${{ inputs.history }}
-        FIXTURE_SCRIPT: ${{ inputs.fixture-script }}
-        GATE: ${{ inputs.gate }}
-        PRICES: ${{ inputs.prices }}
-        ADAPTERS: ${{ inputs.adapters }}
-        AGENTS: ${{ inputs.agents }}
-        CASE_ID: ${{ inputs.case }}
         PLAN_ONLY: ${{ inputs.dry-run }}
-        REVIEW: ${{ inputs.review }}
-        TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
-        MAX_RUNS: ${{ inputs.max-runs }}
-        REPEATS: ${{ inputs.repetitions }}
-        ANTHROPIC_API_KEY: ${{ !startsWith(github.event_name, 'pull_request') && inputs.anthropic-api-key || '' }}
-      run: bash "$GITHUB_ACTION_PATH/scripts/run.sh"
-    - uses: actions/upload-artifact@v7
-      if: always() && steps.run.outputs.report != ''
+        AUTO_RESTORE: ${{ inputs.baseline == 'latest-main' }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/guard.sh"
+    - id: project
+      uses: lorenzh/basset@57ab7e873493b557fd40ef24dcfc1764440d1932
       with:
-        name: ${{ inputs.artifact }}
-        if-no-files-found: error
-        path: |
-          ${{ steps.run.outputs.report }}
-          ${{ steps.run.outputs.json }}
+        repo: ${{ inputs.repo }}
+        profile: ${{ inputs.profile }}
+        mode: ${{ inputs.mode }}
+        scope: ${{ inputs.scope }}
+        case: ${{ inputs.case }}
+        dry-run: ${{ inputs.dry-run }}
+        base: ${{ inputs.base }}
+        baseline: ${{ inputs.baseline }}
+        baseline-sha256: ${{ inputs.baseline-sha256 }}
+        image-id: ${{ inputs.image-id }}
+        adapter-runtime: ${{ inputs.adapter-runtime }}
+        evaluator: ${{ inputs.evaluator }}
+        artifact: ${{ inputs.artifact }}

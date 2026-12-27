@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "tests": [
+    "tests/files.json",
+    "tests/prose.json"
+  ],
+  "profiles": [
+    {
+      "id": "astra",
+      "adapter": "codex-acp@2.17.0",
+      "model": "gpt-6.3-astra",
+      "effort": "xhigh",
+      "isolation": "local-box"
+    }
+  ],
+  "reporters": [
+    "json"
+  ],
+  "baseline": "main",
+  "maxAgeDays": 7,
+  "budget": {
+    "sessions": 1,
+    "secondsPerSession": 180,
+    "tokens": 50000,
+    "unknown": "stop"
+  }
+}

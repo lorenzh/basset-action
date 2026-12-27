@@ -1,0 +1,9 @@
+{
+  "id": "files",
+  "kind": "structure",
+  "skill": "skills/collie-prose",
+  "dependsOn": [],
+  "require": [
+    "skills/collie-prose/SKILL.md"
+  ]
+}
