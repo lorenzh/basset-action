@@ -1,34 +1,59 @@
 #!/usr/bin/env bash
-# Run from the action root with absolute paths to the CLI and Collie.
+# Run from this repository's root with two trusted public checkouts.
 set -euo pipefail
-export BASSET_CLI=${1:?CLI required} GITHUB_WORKSPACE=${2:?Collie checkout required}
-export RUNNER_TEMP=$(mktemp -d)
-export GITHUB_OUTPUT="$RUNNER_TEMP/outputs" REPO=. SCOPE=all AGENTS=claude,codex
-export PLAN_ONLY=true REVIEW=false MAX_RUNS=20 BASE="" BASELINE="" HISTORY="" PRICES="" CASE_ID=prose/1 REPEATS="" ADAPTERS=""
-unset ANTHROPIC_API_KEY TIMEOUT_SECONDS
-if [[ -f "$GITHUB_WORKSPACE/skills/development/collie-prose/SKILL.md" ]]; then
-  export CASE_ID=collie-prose/1
+engine=$(realpath "${1:?Built Basset checkout required}")
+collie=$(realpath "${2:?Collie checkout required}")
+revision=47361c4919bf2058933ab95be84e8bea7b29ea37
+test "$(git -C "$collie" rev-parse HEAD)" = "$revision"
+node tests/contract.mjs "$engine"
+
+# Basset checks the event SHA of the candidate repository. Stage the reviewed
+# public skill inside a new directory in that checkout, without a nested .git.
+runner=$(mktemp -d)
+project=$(mktemp -d ./basset-project.XXXXXXXX)
+trap 'rm -rf -- "$runner"; if [[ -z "${GITHUB_OUTPUT:-}" ]]; then rm -rf -- "$project"; fi' EXIT
+mkdir "$project/tests" "$project/skills" "$project/skills/collie-prose"
+cp tests/project/basset.json "$project/"
+cp tests/project/tests/{files,prose}.json "$project/tests/"
+skill=$project/skills/collie-prose/SKILL.md
+source_path=skills/development/collie-prose/SKILL.md
+git -C "$collie" show "$revision:$source_path" > "$skill"
+cmp "$skill" "$collie/$source_path"
+
+head=$(git rev-parse HEAD)
+check() {
+  local scenario=$1 expected=$2 status=0
+  shift 2
+  local output="$runner/$scenario"
+  env -i PATH="$PATH" HOME="$runner" TMPDIR="$runner" RUNNER_TEMP="$runner" \
+    GITHUB_EVENT_NAME=pull_request GITHUB_WORKSPACE="$PWD" GITHUB_OUTPUT="$output" \
+    REPO="$project" CANDIDATE_COMMIT="$head" PLAN_ONLY=true MODE=full SCOPE=all \
+    "$@" node "$engine/scripts/project-action.mjs" || status=$?
+  test "$status" = "$expected"
+  if [[ "$expected" == 2 ]]; then
+    test ! -s "$output"
+    return
+  fi
+  test "$(wc -l < "$output")" = 5
+  while IFS='=' read -r key file; do test -s "$file"; done < "$output"
+  jq -e '.live == false and .sessions == 1 and .turns == 1' "$(sed -n 's/^plan=//p' "$output")" >/dev/null
+  jq -e --argjson exit "$expected" '.exit == $exit and
+    any(.rows[]; .id == "files" and .status == (if $exit == 0 then "pass" else "fail" end))' \
+    "$(sed -n 's/^json=//p' "$output")" >/dev/null
+}
+check project 0
+check main 0 GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_SHA="$head" CANDIDATE_COMMIT=
+check manual 0 GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main GITHUB_SHA="$head" CANDIDATE_COMMIT=
+check sha 2 CANDIDATE_COMMIT=0000000000000000000000000000000000000000
+check outside 2 REPO=../
+check restore 2 BASELINE=untrusted.json
+check live 2 PLAN_ONLY=false
+cp "$skill" "$runner/skill"
+printf 'Missing frontmatter\n' > "$skill"
+check finding 1
+cp "$runner/skill" "$skill"
+cmp "$skill" "$collie/$source_path"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  printf 'repo=%s\n' "$project" >> "$GITHUB_OUTPUT"
 fi
-test "$("$BASSET_CLI" --version)" = "$(node -p "require('./release.json').cli")"
-bash scripts/run.sh
-report=$(sed -n 's/^report=//p' "$GITHUB_OUTPUT")
-json=$(sed -n 's/^json=//p' "$GITHUB_OUTPUT")
-test -s "$report"
-node -e 'const p=require(process.argv[1]);require("node:assert/strict")(p.dryRun && p.rows.length===2 && p.rows.every(r=>r.key===process.env.CASE_ID) && p.budget.calls===2)' "$json"
-if "$BASSET_CLI" --help | grep -q -- --timeout-seconds; then
-  : > "$GITHUB_OUTPUT"
-  TIMEOUT_SECONDS=600 bash scripts/run.sh
-  json=$(sed -n 's/^json=//p' "$GITHUB_OUTPUT")
-  node -e 'const p=require(process.argv[1]);require("node:assert/strict")(p.dryRun && p.timeoutSeconds===600 && p.budget.calls===2)' "$json"
-  for invalid in 0 3601 '20 --local'; do
-    : > "$GITHUB_OUTPUT"
-    if TIMEOUT_SECONDS="$invalid" bash scripts/run.sh; then exit 1; fi
-    test ! -s "$GITHUB_OUTPUT"
-  done
-fi
-: > "$GITHUB_OUTPUT"
-if CASE_ID=missing/123 bash scripts/run.sh; then exit 1; fi
-test ! -s "$GITHUB_OUTPUT"
-if PLAN_ONLY=invalid bash scripts/run.sh; then exit 1; fi
-test ! -s "$GITHUB_OUTPUT"
-echo "Verified Collie plan and invalid inputs"
+echo 'Verified the staged Collie project, five reports, a structure failure and four rejected inputs.'

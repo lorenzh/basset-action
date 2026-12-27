@@ -15,7 +15,7 @@ fi
   echo "<!-- base: $GITHUB_SHA -->"
   echo "<!-- bump: $BUMP -->"
   echo
-  echo "Basset CLI $CLI"
+  echo "Basset project Action at $REVISION"
   echo
   git log --first-parent --format='- %s' "$range"
   if [[ -f CHANGELOG.md ]]; then echo; cat CHANGELOG.md; fi
@@ -32,12 +32,10 @@ if [[ -z "$old" ]] || ! git diff --cached --quiet "$old"; then
   git push --force-with-lease="refs/heads/$branch:$old" origin HEAD:refs/heads/$branch
 fi
 title="chore: release v$VERSION"
-body="Review CHANGELOG.md and wait for CI. Squash-merge to release this action version. This branch is maintained by the release workflow."
+body="Review CHANGELOG.md and release.json. Approve workflows to run if prompted. Require a green plan on the current pull request and explicit release approval before squash-merging. This merge publishes the Action. This branch is maintained by the release workflow."
 number=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
 if [[ -z "$number" ]]; then
   gh pr create --head "$branch" --base main --title "$title" --body "$body"
 else
   gh pr edit "$number" --title "$title" --body "$body"
 fi
-# GitHub suppresses most events caused by the workflow token.
-gh workflow run checks.yml --ref "$branch" -f registry=true

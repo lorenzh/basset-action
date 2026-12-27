@@ -1,0 +1,17 @@
+{
+  "id": "prose",
+  "kind": "behavior",
+  "skill": "skills/collie-prose",
+  "dependsOn": [],
+  "prompt": "Rewrite this sentence more concisely while keeping the version number. Version 1.4 now has the ability to export CSV files.",
+  "checks": [
+    {
+      "key": "version",
+      "check": {
+        "op": "answer.contains",
+        "text": "1.4"
+      }
+    }
+  ],
+  "repeat": 1
+}

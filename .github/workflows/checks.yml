@@ -1,88 +1,98 @@
 name: Test on Collie
 on:
   workflow_call:
-  push:
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      registry:
-        description: Test installation from npm after publication
-        type: boolean
-        default: false
+
 permissions:
   contents: read
-  actions: read
+
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          persist-credentials: false
-      - name: Test incremental support offline
-        run: bash tests/incremental.sh
-      - uses: actions/checkout@v7
-        with:
-          repository: lorenzh/collie
-          ref: 4c41558fd5dd7e0fd765581e001d12278dbdc69a
-          path: collie
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-      - id: pin
-        run: echo "revision=$(node -p "require('./release.json').revision")" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        if: inputs.registry != true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: lorenzh/basset
-          ref: ${{ steps.pin.outputs.revision }}
-          path: basset
+          ref: 57ab7e873493b557fd40ef24dcfc1764440d1932
+          path: engine
+          fetch-depth: 0
           persist-credentials: false
-      - name: Install release candidate outside the checkout
-        if: inputs.registry != true
-        id: candidate
-        working-directory: basset
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: lorenzh/collie
+          ref: 47361c4919bf2058933ab95be84e8bea7b29ea37
+          path: collie
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - name: Build the reference implementation
+        working-directory: engine
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          tarball=$(npm pack --silent --pack-destination "$RUNNER_TEMP")
-          root=$(mktemp -d)
-          npm install --prefix "$root" --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP/$tarball"
-          cli="$root/node_modules/.bin/basset"
-          "$cli" validate --repo ../collie
-          echo "cli=$cli" >> "$GITHUB_OUTPUT"
-      - uses: ./
-        id: plan
+          npm run build
+      - name: Verify the release route and version rules
+        run: bash tests/release.sh
+      - name: Check the interface and stage the public Collie project
+        id: smoke
+        run: bash tests/smoke.sh engine collie
+      - name: Reject a legacy gate before planning
+        id: obsolete
+        continue-on-error: true
+        uses: ./
         with:
-          cli-path: ${{ steps.candidate.outputs.cli }}
-          repo: collie
-          agents: claude,codex
-          case: prose/1
-          artifact: skill-report-${{ github.run_attempt }}
-          dry-run: 'true'
-      - name: Check public outputs
+          repo: ${{ steps.smoke.outputs.repo }}
+          gate: old-policy.json
+          mode: full
+          artifact: unexpected-report
+      - name: Require an explicit migration failure
         env:
-          PLAN: ${{ steps.plan.outputs.json }}
-          REPORT: ${{ steps.plan.outputs.report }}
+          OUTCOME: ${{ steps.obsolete.outcome }}
+          REPORT: ${{ steps.obsolete.outputs.report }}
         run: |
-          test -s "$REPORT"
-          node -e 'const p=require(process.env.PLAN);require("node:assert/strict")(p.dryRun && p.rows.length===2 && p.budget.calls===2 && p.rows.every(r=>r.key==="prose/1"))'
-
-      - name: Fetch this attempt's report
+          test "$OUTCOME" = failure
+          test -z "$REPORT"
+      - name: Check Collie through the wrapper
+        id: basset
+        uses: ./
+        with:
+          repo: ${{ steps.smoke.outputs.repo }}
+          mode: full
+          scope: all
+          profile: astra
+          dry-run: "true"
+          artifact: collie-plan-${{ github.run_attempt }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: collie-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/downloaded
+      - name: Compare all five public reports
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/download-report.sh
-      - name: Check downloaded report
-        env:
-          PLAN: ${{ steps.plan.outputs.json }}
-          REPORT: ${{ steps.plan.outputs.report }}
+          PLAN: ${{ steps.basset.outputs.plan }}
+          REPORT: ${{ steps.basset.outputs.report }}
+          JSON: ${{ steps.basset.outputs.json }}
+          JUNIT: ${{ steps.basset.outputs.junit }}
+          EVENTS: ${{ steps.basset.outputs.events }}
         run: |
-          cmp "$PLAN" downloaded/plan.json
-          cmp "$REPORT" downloaded/plan.html
-          test "$(find downloaded -type f | wc -l)" -eq 2
-      - name: Check invalid inputs
-        if: inputs.registry != true
-        env:
-          CLI: ${{ steps.candidate.outputs.cli }}
-        run: bash tests/smoke.sh "$CLI" "$GITHUB_WORKSPACE/collie"
+          cd "$RUNNER_TEMP/downloaded"
+          test "$(find . -type f | wc -l)" = 5
+          cmp "$PLAN" plan.json
+          cmp "$REPORT" report.html
+          cmp "$JSON" result.json
+          cmp "$JUNIT" junit.xml
+          cmp "$EVENTS" events.ndjson
+          jq -e '.live == false and .sessions == 1 and .turns == 1' plan.json
+          jq -e '.exit == 0 and ([.rows[] | [.id, .status]] | sort) ==
+                 [["files","pass"],["prose","skipped"]]' result.json
